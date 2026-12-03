@@ -1,0 +1,174 @@
+import { sql } from 'drizzle-orm'
+import { integer, sqliteTable, text, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
+
+export const settings = sqliteTable('settings', {
+  id: integer('id').primaryKey(),
+  defaultWorkingDurationMinutes: integer('default_working_duration_minutes').notNull(),
+  defaultReminderIntervalMinutes: integer('default_reminder_interval_minutes').notNull(),
+  lastCustomWorkingDurationMinutes: integer('last_custom_working_duration_minutes'),
+  lastCustomReminderIntervalMinutes: integer('last_custom_reminder_interval_minutes'),
+  alarmSound: text('alarm_sound').notNull(),
+  alarmVolume: integer('alarm_volume').notNull(),
+  alarmMaxRingMinutes: integer('alarm_max_ring_minutes').notNull(),
+  theme: text('theme').notNull(),
+  timeFormat: text('time_format').notNull(),
+  weekStartsOn: integer('week_starts_on').notNull(),
+  launchAtStartup: integer('launch_at_startup', { mode: 'boolean' }).notNull(),
+  startMinimized: integer('start_minimized', { mode: 'boolean' }).notNull(),
+  closeToTray: integer('close_to_tray', { mode: 'boolean' }).notNull(),
+  staleAfterTimeouts: integer('stale_after_timeouts').notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull()
+})
+
+export const workSessions = sqliteTable(
+  'work_sessions',
+  {
+    id: integer('id').primaryKey(),
+    sessionDate: text('session_date').notNull(),
+    checkInAt: integer('check_in_at').notNull(),
+    checkOutAt: integer('check_out_at'),
+    expectedDurationMinutes: integer('expected_duration_minutes').notNull(),
+    reminderIntervalMinutes: integer('reminder_interval_minutes').notNull(),
+    actualSessionDurationMinutes: integer('actual_session_duration_minutes'),
+    totalBreakDurationMinutes: integer('total_break_duration_minutes').notNull(),
+    unavailableDurationMinutes: integer('unavailable_duration_minutes').notNull(),
+    netWorkingDurationMinutes: integer('net_working_duration_minutes'),
+    status: text('status').notNull(),
+    pauseReason: text('pause_reason'),
+    scheduleAnchorAt: integer('schedule_anchor_at').notNull(),
+    nextReminderAt: integer('next_reminder_at'),
+    targetReachedAt: integer('target_reached_at'),
+    targetNotifiedAt: integer('target_notified_at'),
+    consecutiveTimeouts: integer('consecutive_timeouts').notNull(),
+    lastHeartbeatAt: integer('last_heartbeat_at'),
+    checkInUtcOffsetMinutes: integer('check_in_utc_offset_minutes').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('ux_sessions_single_open').on(table.status).where(sql`status <> 'completed'`),
+    index('ix_sessions_date').on(table.sessionDate),
+    index('ix_sessions_open').on(table.checkOutAt)
+  ]
+)
+
+export const breakRecords = sqliteTable(
+  'break_records',
+  {
+    id: integer('id').primaryKey(),
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => workSessions.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    startedAt: integer('started_at').notNull(),
+    endedAt: integer('ended_at'),
+    durationMinutes: integer('duration_minutes'),
+    description: text('description'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('ux_break_one_open').on(table.sessionId).where(sql`ended_at IS NULL`),
+    index('ix_breaks_session').on(table.sessionId, table.startedAt)
+  ]
+)
+
+export const reminderRecords = sqliteTable(
+  'reminder_records',
+  {
+    id: integer('id').primaryKey(),
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => workSessions.id, { onDelete: 'cascade' }),
+    scheduledAt: integer('scheduled_at').notNull(),
+    triggeredAt: integer('triggered_at'),
+    acknowledgedAt: integer('acknowledged_at'),
+    status: text('status').notNull(),
+    intervalMinutes: integer('interval_minutes').notNull(),
+    note: text('note'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('ux_reminder_one_pending').on(table.sessionId).where(sql`status = 'scheduled'`),
+    index('ix_reminder_due').on(table.status, table.scheduledAt),
+    index('ix_reminder_session').on(table.sessionId, table.scheduledAt)
+  ]
+)
+
+export const activityLogs = sqliteTable(
+  'activity_logs',
+  {
+    id: integer('id').primaryKey(),
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => workSessions.id, { onDelete: 'cascade' }),
+    reminderId: integer('reminder_id').references(() => reminderRecords.id, { onDelete: 'set null' }),
+    description: text('description').notNull(),
+    periodStartAt: integer('period_start_at').notNull(),
+    periodEndAt: integer('period_end_at').notNull(),
+    reminderAt: integer('reminder_at'),
+    entryDeadlineAt: integer('entry_deadline_at'),
+    entryCompletedAt: integer('entry_completed_at'),
+    status: text('status').notNull(),
+    isAutoGenerated: integer('is_auto_generated', { mode: 'boolean' }).notNull(),
+    isEdited: integer('is_edited', { mode: 'boolean' }).notNull(),
+    source: text('source').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull()
+  },
+  (table) => [
+    uniqueIndex('ux_activity_reminder').on(table.reminderId).where(sql`reminder_id IS NOT NULL`),
+    index('ix_activity_session_period').on(table.sessionId, table.periodStartAt),
+    index('ix_activity_pending').on(table.status).where(sql`status = 'pending'`),
+    index('ix_activity_status').on(table.status, table.periodStartAt)
+  ]
+)
+
+export const appEvents = sqliteTable(
+  'app_events',
+  {
+    id: integer('id').primaryKey(),
+    at: integer('at').notNull(),
+    type: text('type').notNull(),
+    sessionId: integer('session_id').references(() => workSessions.id, { onDelete: 'set null' }),
+    detail: text('detail')
+  },
+  (table) => [index('ix_app_events_at').on(table.at), index('ix_app_events_session').on(table.sessionId, table.at)]
+)
+
+export const runtimeState = sqliteTable('runtime_state', {
+  id: integer('id').primaryKey(),
+  appVersion: text('app_version').notNull(),
+  schemaVersion: integer('schema_version').notNull(),
+  lastStartedAt: integer('last_started_at'),
+  lastHeartbeatAt: integer('last_heartbeat_at'),
+  lastShutdownAt: integer('last_shutdown_at'),
+  lastTickAt: integer('last_tick_at')
+})
+
+export const schemaMigrations = sqliteTable('schema_migrations', {
+  version: integer('version').primaryKey(),
+  name: text('name').notNull(),
+  appliedAt: integer('applied_at').notNull()
+})
+
+export const schema = {
+  settings,
+  workSessions,
+  breakRecords,
+  reminderRecords,
+  activityLogs,
+  appEvents,
+  runtimeState,
+  schemaMigrations
+}
+
+export type SettingsRow = typeof settings.$inferSelect
+export type SessionDbRow = typeof workSessions.$inferSelect
+export type BreakDbRow = typeof breakRecords.$inferSelect
+export type ReminderDbRow = typeof reminderRecords.$inferSelect
+export type ActivityDbRow = typeof activityLogs.$inferSelect
+export type AppEventRow = typeof appEvents.$inferSelect
+export type RuntimeStateRow = typeof runtimeState.$inferSelect
