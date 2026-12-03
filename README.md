@@ -24,6 +24,7 @@ Built with Electron 45, React 19, TypeScript, Tailwind CSS 4, and SQLite (better
 Prerequisites: Node.js 22+ and npm on Windows 10/11.
 
 ```bash
+git clone https://github.com/HammadDev007/worklog.git
 cd worklog
 npm run bootstrap
 npm run dev
